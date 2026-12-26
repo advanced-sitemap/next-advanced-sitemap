@@ -1,25 +1,25 @@
-/*
- * Copyright (c) 2026 Fordima Inc. All rights reserved.
- * Licensed under the Fordima Public License (FPL) v1.0.
- * See the LICENSE file in the project root for full license information.
- */
+// Copyright (c) 2026 Fordima Inc. Licensed under the MIT License.
 
 import { defineConfig } from 'tsup';
 
-export default defineConfig({
-  entry: {
-    index: 'src/index.ts',
-    scanner: 'src/scanner-entry.ts',
+export default defineConfig([
+  {
+    entry: { index: 'src/index.ts', scanner: 'src/scanner.ts' },
+    format: ['cjs', 'esm'],
+    // Separate declaration files for ESM (.d.ts) and CJS (.d.cts).
+    dts: { compilerOptions: { ignoreDeprecations: '6.0' } },
+    external: ['@advanced-sitemap/engine'],
+    splitting: false,
+    sourcemap: true,
+    clean: true,
   },
-  format: ['cjs', 'esm'],
-  // Génère des fichiers de types distincts (.d.ts pour ESM et .d.cts pour CJS)
-  dts: {
-    resolve: true,
-    compilerOptions: {
-      ignoreDeprecations: '6.0'
-    }
+  {
+    entry: { cli: 'src/cli.ts' },
+    format: ['esm'],
+    external: ['@advanced-sitemap/engine'],
+    banner: { js: '#!/usr/bin/env node' },
+    splitting: false,
+    sourcemap: false,
+    clean: false,
   },
-  splitting: false,
-  sourcemap: true,
-  clean: true,
-});
+]);
