@@ -1,67 +1,42 @@
-# Contributing to next-advanced-sitemap
+# Contributing
 
-First off, thank you for considering contributing to next-advanced-sitemap. It is contributors like you who help strengthen the FomaDev technical ecosystem.
+Thanks for helping. This package is a thin layer over
+[`@advanced-sitemap/engine`](https://github.com/fomadev/advanced-sitemap): fixes to validation, XML
+output, partitioning or robots.txt belong in the engine repository. Changes here are about Next.js: route
+handlers, build-time generation, the scanner and the documentation.
 
-## Code of Conduct
+## Setup
 
-By participating in this project, you are expected to uphold a professional and respectful conduct at all times.
+The engine is not on npm yet, so it is built from source. You need Node.js 20+ and the Rust toolchain
+pinned by the engine repository (installed with `rustup`).
 
-## How Can I Contribute?
+```bash
+git clone https://github.com/fomadev/advanced-sitemap
+cd advanced-sitemap/bindings/node
+node scripts/build.mjs --release
+node scripts/platform-package.mjs <triple>   # for example linux-x64-gnu, darwin-arm64, win32-x64-msvc
+mkdir -p ../../../engine-pkg
+npm pack --pack-destination ../../../engine-pkg
+(cd npm/<triple> && npm pack --pack-destination ../../../../../engine-pkg)
+```
 
-### Reporting Bugs
+Then, in this repository:
 
-Before creating a bug report, please check the existing issues to see if the problem has already been reported. When creating a bug report, please include:
-- A clear and descriptive title.
-- Steps to reproduce the problem.
-- Your environment (Node.js version, Next.js version).
-- Expected vs. actual behavior.
+```bash
+npm install --no-save ../engine-pkg/*.tgz   # needs npm 11: npm 10 fails on the tarballs
+npm run typecheck
+npm test
+npm run build
+```
 
-### Suggesting Enhancements
+`npm install` alone fails until the engine is published, and there is no lockfile for the same reason.
+CI does the same steps (see `.github/workflows/ci.yml`).
 
-We are always open to new ideas. If you have a suggestion for an enhancement:
-- Open an issue to discuss the change before implementing it.
-- Explain why this feature would be useful to most users.
+## Pull requests
 
-### Pull Requests
+- One topic per pull request, small commits.
+- Tests run against the real engine: no mocks of its output.
+- Update `DOCUMENTATION.md`, `MIGRATION.md` or `CHANGELOG.md` when behavior changes.
+- Files start with `// Copyright (c) 2026 Fordima Inc. Licensed under the MIT License.`
 
-To contribute code:
-1. Fork the repository.
-2. Create a new branch for your feature or bugfix (`git checkout -b feature/your-feature-name`).
-3. Ensure your code follows the existing style and is properly typed with TypeScript.
-4. Add or update tests for your changes.
-5. Run `npm test` to ensure all tests pass.
-6. Commit your changes using clear and descriptive commit messages.
-7. Push to your fork and submit a pull request to the **official FomaDev repository**.
-
-## Development Setup
-
-1. Clone your fork locally.
-
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-
-3. Start the build in watch mode:
-    ```bash
-    npm run dev
-    ```
-
-4. Run tests:
-    ```bash
-    npm test
-    ```
-
-## Design Principles
-
-* **Zero Dependencies**: We aim to keep the library lightweight. Avoid adding external packages.
-
-* **Type Safety**: All public APIs must be strictly typed.
-
-* **Next.js Alignment**: Features must prioritize compatibility with the Next.js App Router and Route Handlers.
-
-* **Validation (v1.0.1+)**: Any new feature involving URLs must implement the internal validation logic to ensure sitemap integrity.
-
-## License
-
-By contributing to this project, you agree that your contributions will be licensed under the [FomaDev Public License (FPL)](LICENSE). Maintaining independent forks to bypass FomaDev's authority is strictly prohibited.
+By contributing you agree that your contribution is licensed under the [MIT License](LICENSE).

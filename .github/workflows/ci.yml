@@ -1,0 +1,88 @@
+name: CI
+
+# @advanced-sitemap/engine is not on npm yet. Until it is, CI builds the
+# addon from the engine repository, packs it, and installs the tarballs in
+# place of the registry package. Nothing is published from this workflow.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      engine_ref:
+        description: Engine branch, tag or commit to build against
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  ENGINE_REPOSITORY: fomadev/advanced-sitemap
+  ENGINE_REF: ${{ inputs.engine_ref || 'main' }}
+
+jobs:
+  engine:
+    name: Build engine (linux-x64-gnu)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.ENGINE_REPOSITORY }}
+          ref: ${{ env.ENGINE_REF }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Build and pack
+        working-directory: bindings/node
+        run: |
+          rustup toolchain install
+          node scripts/build.mjs --release --target x86_64-unknown-linux-gnu
+          node scripts/platform-package.mjs linux-x64-gnu
+          mkdir -p "$GITHUB_WORKSPACE/engine-pkg"
+          npm pack --pack-destination "$GITHUB_WORKSPACE/engine-pkg"
+          (cd npm/linux-x64-gnu && npm pack --pack-destination "$GITHUB_WORKSPACE/engine-pkg")
+          ls -l "$GITHUB_WORKSPACE/engine-pkg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-pkg
+          path: engine-pkg/*.tgz
+          if-no-files-found: error
+
+  test:
+    name: Test (Node ${{ matrix.node }})
+    needs: engine
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: engine-pkg
+          path: ${{ runner.temp }}/engine-pkg
+      # npm 10 (Node 20) fails to install the engine tarballs
+      # ("Cannot read properties of null (reading 'edgesOut')").
+      - name: Use npm 11
+        run: |
+          if [ "$(npm -v | cut -d. -f1)" -lt 11 ]; then npm install -g npm@11; fi
+          npm -v
+      - name: Install (engine from the tarballs)
+        run: npm install --no-audit --no-fund --no-save "$RUNNER_TEMP"/engine-pkg/*.tgz
+      - run: node -e "console.log('engine', require('@advanced-sitemap/engine').engineVersion())"
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Package contents
+        run: npm pack --dry-run
+      - name: CLI smoke test
+        run: |
+          dir="$(mktemp -d)"
+          printf "export default { site: 'https://example.com', urls: [{ loc: 'https://example.com/' }] };\n" > "$dir/sitemap.config.mjs"
+          (cd "$dir" && node "$GITHUB_WORKSPACE/dist/cli.js" build)
+          grep -q '<loc>https://example.com/</loc>' "$dir/public/sitemap.xml"

@@ -1,10 +1,14 @@
-/* * Copyright (c) 2026 Fordi / FomaDev.
- * Licensed under FomaDev Public License.
- * See LICENSE file in the project root for full license information.
+// Copyright (c) 2026 Fordima Inc. Licensed under the MIT License.
+
+/**
+ * App Router route scanner (`next-advanced-sitemap/scanner`): finds the
+ * statically addressable pages of an `app/` directory so they can be given
+ * to the engine next to the URLs that come from your data.
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import type { UrlRecord } from '@advanced-sitemap/engine';
 
 const PAGE_EXTENSIONS = ['tsx', 'ts', 'jsx', 'js'];
 
@@ -36,7 +40,7 @@ export interface ScanRoutesOptions {
   /**
    * When set, any `[lang]` / `[locale]` segment is expanded into one
    * concrete route per locale instead of being reported as a single
-   * dynamic placeholder (v1.4.3 i18n support).
+   * dynamic placeholder.
    */
   locales?: string[];
   /**
@@ -63,6 +67,15 @@ const DEV_CACHE_TTL_MS = 5000;
 
 function isIgnoredSegment(segment: string): boolean {
   return segment.startsWith('(') && segment.endsWith(')');
+}
+
+/**
+ * Folders that never add a URL of their own: private folders (`_components`),
+ * parallel route slots (`@modal`, rendered at the parent path) and
+ * intercepting routes (`(.)photo`, `(..)photo`, `(...)photo`).
+ */
+function isNonRoutableFolder(segment: string): boolean {
+  return segment.startsWith('_') || segment.startsWith('@') || /^\(\.{1,3}\)/.test(segment);
 }
 
 function isDynamicSegment(segment: string): boolean {
@@ -124,7 +137,7 @@ function findPageFile(dir: string): string | null {
 }
 
 function directoryHasOnlyRouteHandler(dir: string): boolean {
-  // v1.4.6: a folder containing only route.ts (API Route Handler) with no page.* is skipped.
+  // A folder containing only route.ts (API Route Handler) with no page.* is skipped.
   return findPageFile(dir) === null && PAGE_EXTENSIONS.some((ext) => {
     try {
       return statSync(join(dir, `route.${ext}`)).isFile();
@@ -177,11 +190,12 @@ function walk(dir: string, segments: string[], options: ScanRoutesOptions, resul
   }
 
   if (directoryHasOnlyRouteHandler(dir)) {
-    return; // v1.4.6: don't descend into pure API-handler subtrees any further than needed
+    return; // Don't descend into pure API-handler subtrees any further than needed
   }
 
   for (const child of entries) {
     if (child === 'node_modules' || child.startsWith('.')) continue;
+    if (isNonRoutableFolder(child)) continue;
 
     const fullPath = join(dir, child);
     let isDirectory = false;
@@ -212,21 +226,18 @@ export function printScanReport(routes: ScannedRoute[]): void {
 /**
  * Scans a Next.js App Router `app/` directory and returns the list of
  * statically addressable routes, so they can be merged with your manually
- * maintained dynamic-route entries. Experimental — requires the Node.js
- * runtime (`export const runtime = 'nodejs'` in your route handler).
+ * maintained dynamic-route entries. Requires the Node.js runtime.
  *
  * Applies the following guardrails automatically:
- * - Skips `layout`, `loading`, `error`, `not-found`, `template`, `default` files (v1.4.4).
- * - Skips folders that only contain a `route.ts` API handler (v1.4.6).
+ * - Skips `layout`, `loading`, `error`, `not-found`, `template`, `default` files.
+ * - Skips folders that only contain a `route.ts` API handler.
  * - Skips route groups `(group)` when building the URL path.
- * - Warns (once per route) on dynamic segments that require manual wiring (v1.4.5),
+ * - Warns (once per route) on dynamic segments that require manual wiring,
  *   unless `locales` expansion applies or `silent: true` is passed.
  *
  * In development (`NODE_ENV === 'development'`), results are cached in
  * memory for a few seconds to avoid re-scanning the disk on every Fast
- * Refresh (v1.4.9).
- *
- * v1.4.0 / v2.0.0.
+ * Refresh.
  */
 export function scanAppRouterRoutes(appDir: string, options: ScanRoutesOptions = {}): ScannedRoute[] {
   const cacheKey = `${appDir}::${JSON.stringify(options)}`;
@@ -250,4 +261,33 @@ export function scanAppRouterRoutes(appDir: string, options: ScanRoutesOptions =
   }
 
   return results;
+}
+
+export interface RoutesToUrlsOptions {
+  /** Absolute base URL of the site, e.g. `https://example.com`. */
+  baseUrl: string;
+  /** `never` (Next.js default) writes `/about`, `always` writes `/about/`. Default `never`. */
+  trailingSlash?: 'never' | 'always';
+  /** Fields copied onto every record (`changefreq`, `priority`...). */
+  defaults?: Omit<UrlRecord, 'loc' | 'url'>;
+}
+
+/**
+ * Turns scanned routes into engine URL records. Dynamic routes (`[slug]`)
+ * are left out: their URLs come from your data, not from the file tree.
+ */
+export function routesToUrls(routes: ScannedRoute[], options: RoutesToUrlsOptions): UrlRecord[] {
+  const base = options.baseUrl.replace(/\/+$/, '');
+  const seen = new Set<string>();
+  const records: UrlRecord[] = [];
+  for (const route of routes) {
+    if (route.isDynamic) continue;
+    let path = route.path;
+    if (options.trailingSlash === 'always' && !path.endsWith('/')) path += '/';
+    const loc = path === '/' ? `${base}/` : `${base}${path}`;
+    if (seen.has(loc)) continue;
+    seen.add(loc);
+    records.push({ ...options.defaults, loc });
+  }
+  return records;
 }
