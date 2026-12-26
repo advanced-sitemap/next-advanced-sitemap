@@ -43,3 +43,5 @@ Thumbs.db
 .next/
 
 dist/
+# Engine lock file left in the output directory
+.advanced-sitemap.lock
