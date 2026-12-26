@@ -23,7 +23,7 @@ npm pack --pack-destination ../../../engine-pkg
 Then, in this repository:
 
 ```bash
-npm install --no-save ../engine-pkg/*.tgz   # npm 11; with npm 10, see ci.yml
+npm install --no-save ../engine-pkg/*.tgz   # needs npm 11: npm 10 fails on the tarballs
 npm run typecheck
 npm test
 npm run build
