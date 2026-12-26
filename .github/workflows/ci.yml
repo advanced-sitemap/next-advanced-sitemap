@@ -66,8 +66,16 @@ jobs:
         with:
           name: engine-pkg
           path: ${{ runner.temp }}/engine-pkg
+      # Points the engine dependencies at the tarballs in this job only
+      # (`npm install --no-save <tgz>` trips an npm 10.8 bug on Node 20).
       - name: Install (engine from the tarballs)
-        run: npm install --no-audit --no-fund --no-save "$RUNNER_TEMP"/engine-pkg/*.tgz
+        run: |
+          for f in "$RUNNER_TEMP"/engine-pkg/*.tgz; do
+            name="$(basename "$f" | sed -E 's/^advanced-sitemap-(.*)-[0-9]+\.[0-9]+\.[0-9]+.*\.tgz$/@advanced-sitemap\/\1/')"
+            npm pkg set "dependencies.$name=file:$f"
+          done
+          npm install --no-audit --no-fund
+          git checkout -- package.json
       - run: node -e "console.log('engine', require('@advanced-sitemap/engine').engineVersion())"
       - run: npm run typecheck
       - run: npm test
